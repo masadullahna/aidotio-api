@@ -1,17 +1,62 @@
-RAG Document Assistant for Technical Docs
-Many companies want a chatbot that can answer questions from internal documents such as API references, architecture notes, and policy wikis. Under the hood, this usually means retrieval augmented generation, where the model pulls relevant passages before answering. Being able to design even a small RAG system shows that you understand how to structure knowledge, ground model outputs in real text, and avoid confident nonsense, which is a strong portfolio signal for modern AI roles.
+# AIdotIO API (`aidotio-api`)
 
-Best for: Advanced learners comfortable with Python and basic deep learning concepts
-Typical Build Time: 3-4 weeks
-Objective: Design and implement a RAG-based assistant that answers questions from a set of technical documents, cites its sources, and refuses gracefully when evidence is missing
-Tools Required: Python, an LLM (through an API or local model), a vector database, an orchestration library such as LangChain or LlamaIndex, Streamlit, or a simple web UI
-Dataset Link: Start with public documentation, for example, the scikit learn User Guide
-What You Will Learn: Chunking strategies, embedding-based retrieval, prompt design, groundedness checks, and safe behavior when context is missing or hostile prompts appear
-Step-by-step work process:
-Download or mirror a small, focused documentation set, such as one library
-Chunk docs into sections and store them with embeddings in a vector store
-Implement retrieval that returns the top k relevant chunks per query
-Build a prompt template that feeds a question plus chunks to the LLM
-Enforce citations and explicit refusals when context is weak
-Create a test set of questions and manually score the quality of answers
-Build a simple chat UI that shows both the answer and cited passages
+Backend gateway for the RAG Document Assistant, built with **NestJS 12**, **TypeORM + SQLite** and **JWT auth**. It handles users and chat history, and proxies questions and document uploads to the AI service ([`aidotio-ai`](https://github.com/masadullahna/aidotio-ai)).
+
+```
+aidotio-web  -->  aidotio-api (this repo)  -->  aidotio-ai
+  React UI         auth, sessions, proxy         retrieval + LLM
+```
+
+## Features
+- Sign up / sign in with a username or email, Scrypt password hashing, JWT access tokens.
+- Global auth guard; only `/auth/*` and `/health` are public.
+- Persistent chat sessions, with streaming answers (SSE) and automatic titles.
+- Document upload, list and delete, proxied to the AI service.
+- Profile update (`firstName`, `lastName`, `mobilePhone`).
+- Health checks (memory, uptime, AI service ping).
+- Rate limiting, CORS locked to `FRONTEND_URL`, 1 MB upload limit.
+- Swagger UI at `/docs` (disabled in production).
+
+## Endpoints
+All routes live under `/api/v1`.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/auth/sign-up`, `/auth/sign-in` | Create an account / get a token |
+| PATCH | `/users/profile` | Update profile |
+| POST | `/chat/ask` | Ask a question (JSON response) |
+| POST | `/chat/ask/stream` | Ask a question (SSE stream) |
+| GET | `/chat/sessions`, `/chat/sessions/:id` | List sessions / read one |
+| POST | `/chat/documents/upload` | Upload a `.md` or `.txt` file |
+| GET | `/chat/documents` | List indexed documents |
+| DELETE | `/chat/documents/:filename` | Delete a document |
+| GET | `/health` | Health check |
+
+## Configuration
+Copy `.env.example` to `.env` and set:
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Server port (default `3000`) |
+| `FRONTEND_URL` | Allowed CORS origin (default `http://localhost:5173`) |
+| `AI_SERVICE_URL` | AI service address (default `http://127.0.0.1:8000`) |
+| `DATABASE_NAME` | SQLite file (default `database.sqlite`) |
+| `JWT_SECRET` | At least 32 random characters. The app will not start without it |
+| `INTERNAL_API_KEY` | Must match `INTERNAL_API_KEY` in `aidotio-ai` |
+| `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` | Observability credentials |
+
+## Running Locally
+```bash
+npm install
+npm run start:dev
+```
+Then open http://localhost:3000/docs. Start `aidotio-ai` first if you want chat and uploads to work.
+
+## Scripts
+| Command | What it does |
+| --- | --- |
+| `npm run build` | Compile to `dist/` |
+| `npm run start:prod` | Run the compiled build |
+| `npm run lint` | Lint with oxlint |
+| `npm test` | Unit tests (Vitest) |
+| `npm run test:e2e` | End-to-end tests |
