@@ -1,9 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { NodeAdapter } from '@nestjs/platform-node';
-import { ValidationPipe, VersioningType } from '@nestjs/common';
+import { VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule, ObserveInstrument } from './app.module.js';
+import { createAppValidationPipe } from './common/pipes/app-validation.pipe.js';
 
 /** Creates the app, applies global prefix, versioning, CORS, validation and Swagger, then starts listening. */
 async function bootstrap() {
@@ -31,15 +32,11 @@ async function bootstrap() {
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
   });
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: true,
-    }),
-  );
+  app.useGlobalPipes(createAppValidationPipe());
 
-  if (!isProduction) {
+  // Building the Swagger document scans every route at boot; set SWAGGER_ENABLED=false to skip it in dev.
+  const swaggerEnabled = !isProduction && configService.get<string>('SWAGGER_ENABLED', 'true') !== 'false';
+  if (swaggerEnabled) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('AIdotIO RAG API')
       .setDescription('RAG Assistant API')
@@ -66,7 +63,7 @@ async function bootstrap() {
 
   await app.listen(port);
   console.log(`🚀 Application running on: http://localhost:${port}/api/v1`);
-  if (!isProduction) {
+  if (swaggerEnabled) {
     console.log(`📚 Swagger documentation at: http://localhost:${port}/docs`);
   }
   console.log(`🔒 CORS locked to frontend: ${frontendUrl}`);

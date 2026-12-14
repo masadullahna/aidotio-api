@@ -4,6 +4,9 @@ import {
   Get,
   Delete,
   Param,
+  Query,
+  ParseUUIDPipe,
+  ParseIntPipe,
   Body,
   HttpCode,
   HttpStatus,
@@ -11,10 +14,13 @@ import {
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-node';
 import type { ServerResponse } from 'node:http';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { StringDecoder } from 'node:string_decoder';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { CurrentUser } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import { RagService } from './rag.service.js';
@@ -26,6 +32,8 @@ import type { User } from '../users/entities/user.entity.js';
 @ApiBearerAuth('JWT-auth')
 @Controller('chat')
 export class RagController {
+  private readonly logger = new Logger(RagController.name);
+
   constructor(private readonly ragService: RagService) {}
 
   /** Answers a question with citations; persists both messages when a session id is supplied. */
@@ -34,8 +42,8 @@ export class RagController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ask a question grounded in indexed documents with sources and citations' })
   @ApiResponse({ status: 200, description: 'Answer with citations and retrieved context passages' })
-  async ask(@Body() dto: AskQuestionDto, @CurrentUser() user?: User) {
-    return this.ragService.askQuestion(dto, user?.id);
+  async ask(@Body() dto: AskQuestionDto, @CurrentUser() user: User) {
+    return this.ragService.askQuestion(dto, user.id);
   }
 
   /** Streams the answer as Server-Sent Events and saves the completed reply once the stream ends. */
@@ -46,9 +54,9 @@ export class RagController {
   async streamAsk(
     @Body() dto: AskQuestionDto,
     @Res({ passthrough: false }) res: ServerResponse,
-    @CurrentUser() user?: User,
+    @CurrentUser() user: User,
   ) {
-    const stream = await this.ragService.streamQuestion(dto, user?.id);
+    const stream = await this.ragService.streamQuestion(dto, user.id);
 
     res.writeHead(HttpStatus.OK, {
       'Content-Type': 'text/event-stream',
@@ -60,37 +68,50 @@ export class RagController {
     // The reply is only complete once the stream ends, so accumulate tokens here and save in the 'end' handler.
     let fullAnswer = '';
     let citations: string[] = [];
+    // A network chunk can end mid-event or mid-character, so decode safely and keep the unfinished tail.
+    const decoder = new StringDecoder('utf8');
+    let pending = '';
+
+    const handleEvent = (event: string) => {
+      const trimmed = event.trim();
+      if (!trimmed.startsWith('data:')) return;
+      const dataStr = trimmed.replace(/^data:\s*/, '');
+      if (dataStr === '[DONE]') return;
+      try {
+        const parsed = JSON.parse(dataStr);
+        if (parsed.type === 'meta') {
+          citations = parsed.citations ?? [];
+        } else if (parsed.type === 'token') {
+          fullAnswer += parsed.token;
+        }
+      } catch {
+        // Not valid JSON (for example a keep-alive comment); nothing to record.
+      }
+    };
 
     stream.on('data', (chunk: Buffer) => {
-      const text = chunk.toString();
-      const lines = text.split('\n\n');
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('data:')) continue;
-        const dataStr = trimmed.replace(/^data:\s*/, '');
-        if (dataStr === '[DONE]') continue;
+      pending += decoder.write(chunk);
+      const events = pending.split('\n\n');
+      pending = events.pop() ?? '';
+      events.forEach(handleEvent);
+    });
+
+    stream.on('end', async () => {
+      pending += decoder.end();
+      if (pending.trim()) handleEvent(pending);
+      pending = '';
+      if (dto.sessionId && fullAnswer) {
         try {
-          const parsed = JSON.parse(dataStr);
-          if (parsed.type === 'meta') {
-            citations = parsed.citations ?? [];
-          } else if (parsed.type === 'token') {
-            fullAnswer += parsed.token;
-          }
-        } catch {
-          // A chunk can end mid-event; the incomplete JSON is skipped.
+          await this.ragService.saveAssistantReply(dto.sessionId, user.id, fullAnswer, citations);
+        } catch (error) {
+          this.logger.error(`Failed to save streamed reply: ${(error as Error).message}`);
         }
       }
     });
 
-    stream.on('end', async () => {
-      if (user?.id && dto.sessionId && fullAnswer) {
-        await this.ragService.saveAssistantReply(
-          dto.sessionId,
-          user.id,
-          fullAnswer,
-          citations,
-        );
-      }
+    stream.on('error', (error: Error) => {
+      this.logger.error(`AI stream failed: ${error.message}`);
+      res.end();
     });
 
     stream.pipe(res);
@@ -99,10 +120,19 @@ export class RagController {
   /** Lists the current user's chat sessions. */
   @Get('sessions')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'List all past chat sessions for current user' })
-  @ApiResponse({ status: 200, description: 'Array of chat sessions' })
-  async getSessions(@CurrentUser() user: User) {
-    return this.ragService.getUserSessions(user.id);
+  @ApiOperation({ summary: 'List the current user\'s chat sessions in one project' })
+  @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
+  @ApiQuery({ name: 'limit', required: false, description: 'Sessions per page (default 100, at most 200)' })
+  @ApiQuery({ name: 'offset', required: false, description: 'Sessions to skip (default 0)' })
+  @ApiResponse({ status: 200, description: 'Array of chat sessions without their messages, newest first' })
+  @ApiResponse({ status: 404, description: 'Project not found for this user' })
+  async getSessions(
+    @Query('projectId', ParseUUIDPipe) projectId: string,
+    @CurrentUser() user: User,
+    @Query('limit', new ParseIntPipe({ optional: true })) limit?: number,
+    @Query('offset', new ParseIntPipe({ optional: true })) offset?: number,
+  ) {
+    return this.ragService.getUserSessions(user.id, projectId, limit, offset);
   }
 
   /** Returns one session with its messages, scoped to the current user. */
@@ -110,27 +140,34 @@ export class RagController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Get full message history of a specific chat session' })
   @ApiResponse({ status: 200, description: 'Chat session with messages' })
+  @ApiResponse({ status: 404, description: 'Session not found for this user' })
   async getSessionDetails(
     @Param('id') sessionId: string,
     @CurrentUser() user: User,
   ) {
-    return this.ragService.getSessionMessages(sessionId, user.id);
+    const session = await this.ragService.getSessionMessages(sessionId, user.id);
+    if (!session) {
+      // Same answer whether the session does not exist or belongs to someone else.
+      throw new NotFoundException('Chat session not found');
+    }
+    return session;
   }
 
   /** Rebuilds the vector index from the documents directory. */
   @Post('index')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Trigger document chunking and vector indexing in ChromaDB' })
+  @ApiOperation({ summary: 'Trigger document chunking and vector indexing' })
   @ApiResponse({ status: 200, description: 'Indexing status and chunk count' })
   async index() {
     return this.ragService.triggerIndexing();
   }
 
-  @Post('documents/upload')
+  @Post('documents')
   @HttpCode(HttpStatus.OK)
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 1_000_000 } }))
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10_000_000 } }))
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload and immediately index a .md or .txt document into ChromaDB' })
+  @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
+  @ApiOperation({ summary: 'Upload and immediately index a document (md, txt, pdf, docx, pptx, xlsx, csv, json, yaml, html) into a project' })
   @ApiBody({
     schema: {
       type: 'object',
@@ -142,33 +179,58 @@ export class RagController {
       },
     },
   })
-  /** Uploads a .md or .txt file and indexes it immediately. */
+  /** Uploads a supported document and indexes it immediately. */
   @ApiResponse({ status: 200, description: 'Document uploaded and indexed successfully' })
-  async uploadDocument(@UploadedFile() file: any) {
+  async uploadDocument(
+    @Query('projectId', ParseUUIDPipe) projectId: string,
+    @UploadedFile() file: any,
+    @CurrentUser() user: User,
+  ) {
     if (!file) {
       throw new BadRequestException('File is required');
     }
     const filename = file.originalname || file.filename || 'document.md';
     const buffer = file.buffer;
     const mimetype = file.mimetype || 'text/markdown';
-    return this.ragService.uploadDocument(filename, buffer, mimetype);
+    return this.ragService.uploadDocument(user.id, projectId, filename, buffer, mimetype);
   }
 
   /** Lists indexed documents with their chunk counts. */
   @Get('documents')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'List all currently indexed documents and their chunk counts' })
+  @ApiOperation({ summary: 'List a project\'s indexed documents and their chunk counts' })
+  @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
   @ApiResponse({ status: 200, description: 'List of indexed documents' })
-  async listDocuments() {
-    return this.ragService.listDocuments();
+  @ApiResponse({ status: 404, description: 'Project not found for this user' })
+  async listDocuments(@Query('projectId', ParseUUIDPipe) projectId: string, @CurrentUser() user: User) {
+    return this.ragService.listDocuments(user.id, projectId);
+  }
+
+  /** Re-chunks and re-embeds a stored document. */
+  @Post('documents/:filename/reindex')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Re-chunk and re-embed a stored document of a project' })
+  @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
+  @ApiResponse({ status: 200, description: 'Document reindexed successfully' })
+  async reindexDocument(
+    @Param('filename') filename: string,
+    @Query('projectId', ParseUUIDPipe) projectId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.ragService.reindexDocument(user.id, projectId, filename);
   }
 
   /** Deletes a document and its chunks. */
   @Delete('documents/:filename')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Delete a document and its vector chunks from ChromaDB' })
+  @ApiOperation({ summary: 'Delete a project document and its chunks' })
+  @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
   @ApiResponse({ status: 200, description: 'Document deleted successfully' })
-  async deleteDocument(@Param('filename') filename: string) {
-    return this.ragService.deleteDocument(filename);
+  async deleteDocument(
+    @Param('filename') filename: string,
+    @Query('projectId', ParseUUIDPipe) projectId: string,
+    @CurrentUser() user: User,
+  ) {
+    return this.ragService.deleteDocument(user.id, projectId, filename);
   }
 }

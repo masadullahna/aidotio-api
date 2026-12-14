@@ -51,8 +51,8 @@ export class AuthController {
   @ApiResponse({ status: 200, description: 'User profile retrieved successfully' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   async getMe(@CurrentUser() user: any) {
-    // The provider may resolve a full User or only the raw JWT claims, so accept either shape.
-    const userId = user?.id ?? user?.sub;
-    return this.authService.getMe(userId);
+    // The guard already loaded the user, so answer from it; fall back to a lookup if it only resolved raw JWT claims.
+    if (user?.username) return this.authService.toMe(user);
+    return this.authService.getMe(user?.id ?? user?.sub);
   }
 }

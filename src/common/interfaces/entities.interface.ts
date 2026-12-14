@@ -24,6 +24,13 @@ export interface IUser {
   profile?: IProfile | null;
 }
 
+/** A user's workspace that groups documents and chats. */
+export interface IProject {
+  id: string;
+  userId: string;
+  name: string;
+}
+
 /** A single user or assistant message in a chat session. */
 export interface IChatMessage {
   sender: 'user' | 'assistant';
@@ -32,10 +39,21 @@ export interface IChatMessage {
   timestamp: string;
 }
 
+/** A saved conversation without its messages, as listed in the sidebar. */
+export interface IChatSessionSummary {
+  id: string;
+  userId: string;
+  projectId?: string | null;
+  title: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 /** A saved conversation and its messages. */
 export interface IChatSession {
   id: string;
   userId: string;
+  projectId?: string | null;
   title: string;
   messages: IChatMessage[];
 }

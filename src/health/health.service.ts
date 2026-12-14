@@ -5,6 +5,7 @@ import {
   MemoryHealthIndicator,
 } from '@nestjs/terminus';
 import { HttpClient } from '@nestjs/http-client';
+import { DataSource } from 'typeorm';
 
 /** Aggregates API and downstream AI-service health indicators. */
 @Injectable()
@@ -15,6 +16,7 @@ export class HealthService {
     private readonly health: HealthCheckService,
     private readonly memory: MemoryHealthIndicator,
     private readonly httpClient: HttpClient,
+    private readonly dataSource: DataSource,
   ) {
     this.aiUrl = process.env.AI_SERVICE_URL ?? 'http://127.0.0.1:8000';
   }
@@ -24,8 +26,19 @@ export class HealthService {
     return this.health.check([
       () => this.memory.checkHeap('api-memory', 150 * 1024 * 1024),
       () => this.checkApiUptime(),
+      () => this.checkDatabase(),
       () => this.checkAiService(),
     ]);
+  }
+
+  /** Runs `SELECT 1`, which also wakes a suspended Neon compute; a failure is reported as down instead of throwing. */
+  private async checkDatabase(): Promise<HealthIndicatorResult> {
+    try {
+      await this.dataSource.query('SELECT 1');
+      return { database: { status: 'up' } };
+    } catch {
+      return { database: { status: 'down' } };
+    }
   }
 
   /** Reports API process uptime. */

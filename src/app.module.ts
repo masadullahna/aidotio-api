@@ -2,7 +2,6 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { HttpClientModule } from '@nestjs/http-client';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { createObserveModule } from '@nestjs/observe';
@@ -10,9 +9,8 @@ import { HealthModule } from './health/health.module.js';
 import { RagModule } from './rag/rag.module.js';
 import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
-import { User } from './users/entities/user.entity.js';
-import { Profile } from './users/entities/profile.entity.js';
-import { ChatSession } from './chat/entities/chat-session.entity.js';
+import { ProjectsModule } from './projects/projects.module.js';
+import { DatabaseModule } from './database/database.module.js';
 import { AppThrottlerGuard } from './common/guards/app-throttler.guard.js';
 
 /** Returns the JWT signing secret, refusing to start without a strong one so tokens cannot be forged from a default. */
@@ -32,16 +30,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       isGlobal: true,
       envFilePath: ['.env', '.env.local'],
     }),
-    TypeOrmModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        type: 'better-sqlite3',
-        database: config.get<string>('DATABASE_NAME', 'database.sqlite'),
-        entities: [User, Profile, ChatSession],
-        // Auto-sync can drop or alter columns, so it is for local development only.
-        synchronize: process.env.NODE_ENV !== 'production',
-      }),
-    }),
+    DatabaseModule,
     AuthenticationModule.forRootAsync({
       inject: [ConfigService],
       globalGuard: true,
@@ -66,6 +55,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     HealthModule,
     UsersModule,
     AuthModule,
+    ProjectsModule,
     RagModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: AppThrottlerGuard }],

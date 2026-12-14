@@ -1,9 +1,12 @@
 import { Repository, ObjectLiteral, FindOptionsWhere, EntityManager } from 'typeorm';
 
+const DEFAULT_FIND_ALL_LIMIT = 100;
+const MAX_FIND_ALL_LIMIT = 500;
+
 /** Common read and soft-delete operations shared by all repositories. */
 export interface IBaseRepository<T extends ObjectLiteral> {
   findById(id: string): Promise<T | null>;
-  findAll(): Promise<T[]>;
+  findAll(limit?: number): Promise<T[]>;
   softDeleteById(id: string): Promise<boolean>;
 }
 
@@ -23,9 +26,9 @@ export abstract class AbstractBaseRepository<T extends ObjectLiteral>
     });
   }
 
-  /** Returns all non-deleted entities. */
-  async findAll(): Promise<T[]> {
-    return this.find();
+  /** Returns non-deleted entities, at most `limit` of them (default 100, never more than 500). */
+  async findAll(limit = DEFAULT_FIND_ALL_LIMIT): Promise<T[]> {
+    return this.find({ take: Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_FIND_ALL_LIMIT) });
   }
 
   /** Marks the entity as deleted and returns whether a row was affected. */
