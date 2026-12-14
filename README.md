@@ -1,6 +1,6 @@
 # AIdotIO API (`aidotio-api`)
 
-Backend gateway for the RAG Document Assistant, built with **NestJS 12**, **TypeORM + SQLite** and **JWT auth**. It handles users and chat history, and proxies questions and document uploads to the AI service ([`aidotio-ai`](https://github.com/masadullahna/aidotio-ai)).
+Backend gateway for the RAG Document Assistant, built with **NestJS 12**, **TypeORM + Postgres** and **JWT auth**. It handles users and chat history, and proxies questions and document uploads to the AI service ([`aidotio-ai`](https://github.com/masadullahna/aidotio-ai)).
 
 ```
 aidotio-web  -->  aidotio-api (this repo)  -->  aidotio-ai
@@ -10,12 +10,13 @@ aidotio-web  -->  aidotio-api (this repo)  -->  aidotio-ai
 ## Features
 - Sign up / sign in with a username or email, Scrypt password hashing, JWT access tokens.
 - Global auth guard; only `/auth/*` and `/health` are public.
-- Persistent chat sessions, with streaming answers (SSE) and automatic titles.
-- Document upload, list and delete, proxied to the AI service.
+- Projects: each user has named projects; documents and chats belong to one project, and answers use only that project's documents.
+- Persistent chat sessions, with streaming answers (SSE) and automatic titles. The sessions list does not load messages and is paged (`limit`, `offset`).
+- Document upload, list, reindex and delete, proxied to the AI service.
 - Profile update (`firstName`, `lastName`, `mobilePhone`).
-- Health checks (memory, uptime, AI service ping).
-- Rate limiting, CORS locked to `FRONTEND_URL`, 1 MB upload limit.
-- Swagger UI at `/docs` (disabled in production).
+- Health checks (memory, uptime, database ping, AI service ping).
+- Rate limiting, CORS locked to `FRONTEND_URL`, 10 MB upload limit.
+- Swagger UI at `/docs` (disabled in production, or with `SWAGGER_ENABLED=false`).
 
 ## Endpoints
 All routes live under `/api/v1`.
@@ -23,13 +24,19 @@ All routes live under `/api/v1`.
 | Method | Path | Description |
 | --- | --- | --- |
 | POST | `/auth/sign-up`, `/auth/sign-in` | Create an account / get a token |
+| GET | `/auth/me` | The signed-in user with profile |
 | PATCH | `/users/profile` | Update profile |
-| POST | `/chat/ask` | Ask a question (JSON response) |
-| POST | `/chat/ask/stream` | Ask a question (SSE stream) |
-| GET | `/chat/sessions`, `/chat/sessions/:id` | List sessions / read one |
-| POST | `/chat/documents/upload` | Upload a `.md` or `.txt` file |
-| GET | `/chat/documents` | List indexed documents |
-| DELETE | `/chat/documents/:filename` | Delete a document |
+| POST, GET | `/projects` | Create a project / list yours |
+| GET | `/projects/:id` | Read one project |
+| POST | `/chat/ask` | Ask a question (JSON response); body includes `projectId` |
+| POST | `/chat/ask/stream` | Ask a question (SSE stream); body includes `projectId` |
+| GET | `/chat/sessions?projectId=&limit=&offset=` | List a project's sessions, newest first (no messages; default 100, max 200) |
+| GET | `/chat/sessions/:id` | Read one session with its messages |
+| POST | `/chat/documents?projectId=` | Upload a document (`.md`, `.txt`, `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.csv`, `.json`, `.yaml`, `.html`) |
+| GET | `/chat/documents?projectId=` | List a project's indexed documents |
+| POST | `/chat/documents/:filename/reindex?projectId=` | Re-chunk and re-embed a document |
+| DELETE | `/chat/documents/:filename?projectId=` | Delete a document |
+| POST | `/chat/index` | Seed the sample documents |
 | GET | `/health` | Health check |
 
 ## Configuration
@@ -40,10 +47,16 @@ Copy `.env.example` to `.env` and set:
 | `PORT` | Server port (default `3000`) |
 | `FRONTEND_URL` | Allowed CORS origin (default `http://localhost:5173`) |
 | `AI_SERVICE_URL` | AI service address (default `http://127.0.0.1:8000`) |
-| `DATABASE_NAME` | SQLite file (default `database.sqlite`) |
+| `DATABASE_URL` | Postgres connection string (direct, used for migrations) |
+| `DATABASE_URL_POOLED` | Pooled Postgres connection string, preferred at runtime |
 | `JWT_SECRET` | At least 32 random characters. The app will not start without it |
 | `INTERNAL_API_KEY` | Must match `INTERNAL_API_KEY` in `aidotio-ai` |
+| `DATABASE_SYNCHRONIZE` | Optional. `true` lets TypeORM sync the schema on boot (slow on a remote database); off by default, use migrations |
+| `SWAGGER_ENABLED` | Optional. `false` skips building Swagger in dev for a faster boot |
 | `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` | Observability credentials |
+
+## Database
+The schema is managed by migrations (`npm run migration:run` builds first, then applies them). Tables, indexes and query notes are in [`DATABASE.md`](DATABASE.md).
 
 ## Running Locally
 ```bash
@@ -55,8 +68,35 @@ Then open http://localhost:3000/docs. Start `aidotio-ai` first if you want chat 
 ## Scripts
 | Command | What it does |
 | --- | --- |
-| `npm run build` | Compile to `dist/` |
+| `npm run build` | Compile to `dist/` (SWC, with a type check) |
 | `npm run start:prod` | Run the compiled build |
+| `npm run migration:run` | Apply pending migrations (also `migration:show`, `migration:generate`, `migration:revert`) |
 | `npm run lint` | Lint with oxlint |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:e2e` | End-to-end tests |
+
+## Project Layout
+```
+aidotio-api/
+├── src/
+│   ├── main.ts, app.module.ts      bootstrap (Swagger, CORS, versioning) and root module
+│   ├── auth/                       sign-up / sign-in, JWT provider, DTOs
+│   ├── users/                      profile endpoints, user and profile entities
+│   ├── projects/                   projects CRUD
+│   ├── chat/                       chat sessions (saved chats), title helper
+│   ├── rag/                        proxy to the AI service: ask, SSE stream, documents
+│   ├── health/                     health check (database + AI service ping)
+│   ├── database/                   data source and migrations
+│   └── common/                     base entity and repository, guards, pipes, validators
+├── test/                           end-to-end tests (auth, chat, profile)
+├── DATABASE.md                     tables and indexes
+├── Dockerfile, .dockerignore, .env.example
+└── nest-cli.json, vitest configs
+```
+
+## Docker
+```bash
+docker build -t aidotio-api .
+docker run -p 3000:3000 --env-file .env aidotio-api
+```
+Multi-stage build; the final image holds `dist/` and production dependencies only. Migrations are not run on start: run `npm run migration:run` (or the TypeORM CLI against `dist/database/data-source.js`) as a separate step. The image has not been built on this machine yet.
