@@ -16,6 +16,9 @@ async function bootstrap() {
   const frontendUrl = configService.get<string>('FRONTEND_URL', 'http://localhost:5173');
   const port = configService.get<number>('PORT', 3000);
 
+  // Lets the container stop cleanly on SIGTERM (Render sends it on every deploy): finishes requests, closes DB connections.
+  app.enableShutdownHooks();
+
   app.setGlobalPrefix('api');
 
   app.enableVersioning({
