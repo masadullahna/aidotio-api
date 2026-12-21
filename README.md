@@ -51,6 +51,7 @@ Copy `.env.example` to `.env` and set:
 | `DATABASE_URL_POOLED` | Pooled Postgres connection string, preferred at runtime |
 | `JWT_SECRET` | At least 32 random characters. The app will not start without it |
 | `INTERNAL_API_KEY` | Must match `INTERNAL_API_KEY` in `aidotio-ai` |
+| `DATABASE_SSL` | Optional. `false` turns SSL off for a local Postgres (default `true`, needed for Neon) |
 | `DATABASE_SYNCHRONIZE` | Optional. `true` lets TypeORM sync the schema on boot (slow on a remote database); off by default, use migrations |
 | `SWAGGER_ENABLED` | Optional. `false` skips building Swagger in dev for a faster boot |
 | `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` | Observability credentials |
