@@ -7,6 +7,8 @@ flowchart LR
     Web["aidotio-web<br/>React UI"] --> API["aidotio-api (this repo)<br/>auth, sessions, proxy"] --> AI["aidotio-ai<br/>retrieval + LLM"]
 ```
 
+Demo video of the whole app: [aidotio-web](https://github.com/masadullahna/aidotio-web#demo-video).
+
 ## Features
 - Sign up / sign in with a username or email, Scrypt password hashing, JWT access tokens.
 - Global auth guard; only `/auth/*` and `/health` are public.
