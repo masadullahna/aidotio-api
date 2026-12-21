@@ -91,13 +91,6 @@ aidotio-api/
 │   └── common/                     base entity and repository, guards, pipes, validators
 ├── test/                           end-to-end tests (auth, chat, profile)
 ├── DATABASE.md                     tables and indexes
-├── Dockerfile, .dockerignore, .env.example
+├── .env.example
 └── nest-cli.json, vitest configs
 ```
-
-## Docker
-```bash
-docker build -t aidotio-api .
-docker run -p 3000:3000 --env-file .env aidotio-api
-```
-Multi-stage build; the final image holds `dist/` and production dependencies only. Migrations are not run on start: run `npm run migration:run` (or the TypeORM CLI against `dist/database/data-source.js`) as a separate step. The image has not been built on this machine yet.
