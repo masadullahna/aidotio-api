@@ -2,9 +2,9 @@
 
 Backend gateway for the RAG Document Assistant, built with **NestJS 12**, **TypeORM + Postgres** and **JWT auth**. It handles users and chat history, and proxies questions and document uploads to the AI service ([`aidotio-ai`](https://github.com/masadullahna/aidotio-ai)).
 
-```
-aidotio-web  -->  aidotio-api (this repo)  -->  aidotio-ai
-  React UI         auth, sessions, proxy         retrieval + LLM
+```mermaid
+flowchart LR
+    Web["aidotio-web<br/>React UI"] --> API["aidotio-api (this repo)<br/>auth, sessions, proxy"] --> AI["aidotio-ai<br/>retrieval + LLM"]
 ```
 
 ## Features
