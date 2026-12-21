@@ -18,6 +18,34 @@ aidotio-web  -->  aidotio-api (this repo)  -->  aidotio-ai
 - Rate limiting, CORS locked to `FRONTEND_URL`, 10 MB upload limit.
 - Swagger UI at `/docs` (disabled in production, or with `SWAGGER_ENABLED=false`).
 
+## How It Fits Together
+The browser only talks to this API. The API owns users, projects and chat history, and calls the AI service for everything about documents and answers. The AI service accepts calls only with the shared `INTERNAL_API_KEY`, which the browser never sees.
+
+```mermaid
+flowchart LR
+    Web["Web app (React)"] -->|"JWT"| API["aidotio-api (NestJS)"]
+    API -->|"users, projects, chats"| DB1[("Neon Postgres: API tables")]
+    API -->|"X-Internal-Key"| AI["aidotio-ai (FastAPI)"]
+    AI -->|"documents, chunks, vectors"| DB2[("Neon Postgres: pgvector")]
+    AI -->|"prompt with context"| LLM["OpenRouter LLM"]
+```
+
+An answer goes through these steps:
+
+```mermaid
+sequenceDiagram
+    participant W as Web app
+    participant A as API
+    participant R as AI service
+    W->>A: POST /chat/ask/stream (JWT)
+    A->>A: check the project belongs to the user
+    A->>R: POST /query/stream (key, project id)
+    R->>R: hybrid search in that project only
+    R-->>A: answer tokens and sources (SSE)
+    A-->>W: tokens and sources (SSE)
+    A->>A: save the messages in the chat session
+```
+
 ## Endpoints
 All routes live under `/api/v1`.
 
