@@ -83,6 +83,7 @@ Copy `.env.example` to `.env` and set:
 | --- | --- |
 | `PORT` | Server port (default `3000`) |
 | `FRONTEND_URL` | Allowed CORS origin (default `http://localhost:5173`) |
+| `TRUST_PROXY` | Set `true` behind a reverse proxy so the rate limit uses the client address from `X-Forwarded-For` (default off; leave off when the API is reachable directly) |
 | `AI_SERVICE_URL` | AI service address (default `http://127.0.0.1:8000`) |
 | `DATABASE_URL` | Postgres connection string (direct, used for migrations) |
 | `DATABASE_URL_POOLED` | Pooled Postgres connection string, preferred at runtime |

@@ -308,7 +308,6 @@ describe('Chat and document routes', () => {
       http.post.mockResolvedValueOnce({ data: Readable.from([Buffer.from(sse({ type: 'token', token: 'ok' }))]) });
       sessions.appendMessage.mockImplementationOnce(async (sessionId, userId, message) => {
         sessions.sessions.push({ id: sessionId, userId, title: message.text, messages: [message] });
-        return sessions.sessions[0];
       });
       sessions.appendMessage.mockRejectedValueOnce(new Error('db down'));
 
