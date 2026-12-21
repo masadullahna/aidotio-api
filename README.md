@@ -39,6 +39,15 @@ All routes live under `/api/v1`.
 | POST | `/chat/index` | Seed the sample documents |
 | GET | `/health` | Health check |
 
+## API docs (Swagger)
+Open `/docs` on a running server (dev only). Every route has a summary, request and response schemas, status codes and an **Authorize** button for the JWT from `/auth/sign-in`. The raw spec is at `/docs/json` and `/docs/yaml`.
+
+![Swagger overview](docs/screenshots/swagger-overview.png)
+
+| Sign in | Ask a question |
+| --- | --- |
+| ![Sign in](docs/screenshots/swagger-sign-in.png) | ![Ask](docs/screenshots/swagger-ask.png) |
+
 ## Configuration
 Copy `.env.example` to `.env` and set:
 

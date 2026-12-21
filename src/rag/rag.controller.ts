@@ -20,12 +20,21 @@ import {
 import { FileInterceptor } from '@nestjs/platform-node';
 import type { ServerResponse } from 'node:http';
 import { StringDecoder } from 'node:string_decoder';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody, ApiQuery } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiConsumes, ApiBody, ApiQuery, ApiParam } from '@nestjs/swagger';
 import { CurrentUser } from '@nestjs/authentication';
 import { Throttle } from '@nestjs/throttler';
 import { RagService } from './rag.service.js';
 import { AskQuestionDto } from './dto/chat.dto.js';
 import type { User } from '../users/entities/user.entity.js';
+import {
+  AskResponseDto,
+  ChatSessionDto,
+  ChatSessionSummaryDto,
+  DocumentDeletedResponseDto,
+  DocumentIndexedResponseDto,
+  DocumentListResponseDto,
+  IndexResponseDto,
+} from '../common/dto/responses.dto.js';
 
 /** Chat, session history and document management endpoints backed by the AI service. */
 @ApiTags('Chat & RAG')
@@ -41,7 +50,8 @@ export class RagController {
   @Post('ask')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Ask a question grounded in indexed documents with sources and citations' })
-  @ApiResponse({ status: 200, description: 'Answer with citations and retrieved context passages' })
+  @ApiResponse({ status: 200, description: 'Answer with citations and retrieved context passages', type: AskResponseDto })
+  @ApiResponse({ status: 429, description: 'Too many questions (20 per minute)' })
   async ask(@Body() dto: AskQuestionDto, @CurrentUser() user: User) {
     return this.ragService.askQuestion(dto, user.id);
   }
@@ -50,7 +60,8 @@ export class RagController {
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('ask/stream')
   @ApiOperation({ summary: 'Real-time Server-Sent Events (SSE) streaming answer' })
-  @ApiResponse({ status: 200, description: 'SSE token stream with citations metadata' })
+  @ApiResponse({ status: 200, description: 'SSE token stream: one meta event (citations, passages), then token events, then [DONE]', content: { 'text/event-stream': { schema: { type: 'string', example: 'data: {"type":"token","token":"Hello"}\n\ndata: [DONE]\n\n' } } } })
+  @ApiResponse({ status: 429, description: 'Too many questions (20 per minute)' })
   async streamAsk(
     @Body() dto: AskQuestionDto,
     @Res({ passthrough: false }) res: ServerResponse,
@@ -124,7 +135,7 @@ export class RagController {
   @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
   @ApiQuery({ name: 'limit', required: false, description: 'Sessions per page (default 100, at most 200)' })
   @ApiQuery({ name: 'offset', required: false, description: 'Sessions to skip (default 0)' })
-  @ApiResponse({ status: 200, description: 'Array of chat sessions without their messages, newest first' })
+  @ApiResponse({ status: 200, description: 'Array of chat sessions without their messages, newest first', type: [ChatSessionSummaryDto] })
   @ApiResponse({ status: 404, description: 'Project not found for this user' })
   async getSessions(
     @Query('projectId', ParseUUIDPipe) projectId: string,
@@ -138,8 +149,9 @@ export class RagController {
   /** Returns one session with its messages, scoped to the current user. */
   @Get('sessions/:id')
   @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'id', description: 'Chat session UUID' })
   @ApiOperation({ summary: 'Get full message history of a specific chat session' })
-  @ApiResponse({ status: 200, description: 'Chat session with messages' })
+  @ApiResponse({ status: 200, description: 'Chat session with messages', type: ChatSessionDto })
   @ApiResponse({ status: 404, description: 'Session not found for this user' })
   async getSessionDetails(
     @Param('id') sessionId: string,
@@ -157,7 +169,7 @@ export class RagController {
   @Post('index')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Trigger document chunking and vector indexing' })
-  @ApiResponse({ status: 200, description: 'Indexing status and chunk count' })
+  @ApiResponse({ status: 200, description: 'Indexing status and chunk count', type: IndexResponseDto })
   async index() {
     return this.ragService.triggerIndexing();
   }
@@ -180,7 +192,8 @@ export class RagController {
     },
   })
   /** Uploads a supported document and indexes it immediately. */
-  @ApiResponse({ status: 200, description: 'Document uploaded and indexed successfully' })
+  @ApiResponse({ status: 200, description: 'Document uploaded and indexed successfully', type: DocumentIndexedResponseDto })
+  @ApiResponse({ status: 400, description: 'No file, unsupported type, or unreadable file' })
   async uploadDocument(
     @Query('projectId', ParseUUIDPipe) projectId: string,
     @UploadedFile() file: any,
@@ -200,7 +213,7 @@ export class RagController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'List a project\'s indexed documents and their chunk counts' })
   @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
-  @ApiResponse({ status: 200, description: 'List of indexed documents' })
+  @ApiResponse({ status: 200, description: 'List of indexed documents', type: DocumentListResponseDto })
   @ApiResponse({ status: 404, description: 'Project not found for this user' })
   async listDocuments(@Query('projectId', ParseUUIDPipe) projectId: string, @CurrentUser() user: User) {
     return this.ragService.listDocuments(user.id, projectId);
@@ -209,9 +222,10 @@ export class RagController {
   /** Re-chunks and re-embeds a stored document. */
   @Post('documents/:filename/reindex')
   @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'filename', description: 'Name of the stored document' })
   @ApiOperation({ summary: 'Re-chunk and re-embed a stored document of a project' })
   @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
-  @ApiResponse({ status: 200, description: 'Document reindexed successfully' })
+  @ApiResponse({ status: 200, description: 'Document reindexed successfully', type: DocumentIndexedResponseDto })
   async reindexDocument(
     @Param('filename') filename: string,
     @Query('projectId', ParseUUIDPipe) projectId: string,
@@ -223,9 +237,10 @@ export class RagController {
   /** Deletes a document and its chunks. */
   @Delete('documents/:filename')
   @HttpCode(HttpStatus.OK)
+  @ApiParam({ name: 'filename', description: 'Name of the stored document' })
   @ApiOperation({ summary: 'Delete a project document and its chunks' })
   @ApiQuery({ name: 'projectId', description: 'UUID of one of your projects' })
-  @ApiResponse({ status: 200, description: 'Document deleted successfully' })
+  @ApiResponse({ status: 200, description: 'Document deleted successfully', type: DocumentDeletedResponseDto })
   async deleteDocument(
     @Param('filename') filename: string,
     @Query('projectId', ParseUUIDPipe) projectId: string,

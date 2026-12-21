@@ -1,8 +1,8 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiParam } from '@nestjs/swagger';
 import { CurrentUser } from '@nestjs/authentication';
 import { ProjectsService } from './projects.service.js';
-import { CreateProjectDto } from './dto/project.dto.js';
+import { CreateProjectDto, ProjectResponseDto } from './dto/project.dto.js';
 import type { User } from '../users/entities/user.entity.js';
 
 /** Endpoints for the authenticated user's own projects. */
@@ -16,7 +16,7 @@ export class ProjectsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a project' })
-  @ApiResponse({ status: 201, description: 'Project created' })
+  @ApiResponse({ status: 201, description: 'Project created', type: ProjectResponseDto })
   @ApiResponse({ status: 400, description: 'Validation failed (empty or too long name)' })
   @ApiResponse({ status: 409, description: 'You already have a project with this name' })
   async create(@Body() dto: CreateProjectDto, @CurrentUser() user: User) {
@@ -26,15 +26,16 @@ export class ProjectsController {
   /** Lists the signed-in user's projects. */
   @Get()
   @ApiOperation({ summary: 'List my projects' })
-  @ApiResponse({ status: 200, description: 'Projects, most recently updated first' })
+  @ApiResponse({ status: 200, description: 'Projects, most recently updated first', type: [ProjectResponseDto] })
   async list(@CurrentUser() user: User) {
     return this.projectsService.list(this.userId(user));
   }
 
   /** Returns one of the signed-in user's projects. */
   @Get(':id')
+  @ApiParam({ name: 'id', description: 'Project UUID' })
   @ApiOperation({ summary: 'Get one of my projects' })
-  @ApiResponse({ status: 200, description: 'Project found' })
+  @ApiResponse({ status: 200, description: 'Project found', type: ProjectResponseDto })
   @ApiResponse({ status: 404, description: 'No such project for this user' })
   async get(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
     return this.projectsService.get(this.userId(user), id);

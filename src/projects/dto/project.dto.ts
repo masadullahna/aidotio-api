@@ -20,8 +20,15 @@ export class CreateProjectDto {
 
 /** Project data returned by the API. */
 export class ProjectResponseDto {
+  @ApiProperty({ example: 'c8b21111-2222-4444-8888-abcdef123456' })
   id!: string;
+
+  @ApiProperty({ example: 'NestJS Docs' })
   name!: string;
+
+  @ApiProperty()
   createdAt!: Date;
+
+  @ApiProperty()
   updatedAt!: Date;
 }
