@@ -1,8 +1,10 @@
 # Architecture
 
-The browser only talks to the API. The API owns users, projects and chat history, and calls the AI service for everything about documents and answers. The AI service accepts calls only with the shared `INTERNAL_API_KEY`, which the browser never sees.
+The browser only talks to the API. The API keeps users, projects and chats. It asks the AI service for anything about documents and answers.
 
-## An answer, step by step
+The AI service only accepts calls that have the shared `INTERNAL_API_KEY`. The browser never sees this key.
+
+## How an answer is made
 
 ```mermaid
 sequenceDiagram
@@ -15,31 +17,32 @@ sequenceDiagram
     R->>R: hybrid search in that project only
     R-->>A: answer tokens and sources (SSE)
     A-->>W: tokens and sources (SSE)
-    A->>A: save the messages in the chat session
+    A->>A: save the messages in the chat
 ```
 
-## Project layout
+## Folders
 
 ```
 src/
-  main.ts, app.module.ts    bootstrap (Swagger, CORS, versioning) and root module
-  auth/                     sign-up / sign-in, JWT provider, DTOs
-  users/                    profile endpoints, user and profile entities
-  projects/                 projects CRUD
-  chat/                     chat sessions (saved chats), title helper
-  rag/                      proxy to the AI service: ask, SSE stream, documents
-  health/                   health check (database + AI service ping)
+  main.ts, app.module.ts    start-up (Swagger, CORS, versions) and root module
+  auth/                     sign up, sign in, JWT
+  users/                    profile
+  projects/                 projects
+  chat/                     saved chats
+  rag/                      calls the AI service: ask, stream, documents
+  health/                   health check
   database/                 data source and migrations
-  common/                   base entity and repository, guards, pipes, validators
-test/                       end-to-end tests (auth, chat, profile)
+  common/                   shared base classes, guards, pipes
+test/                       end-to-end tests
 ```
 
-## Other commands
+## Commands
 
 | Command | What it does |
 | --- | --- |
-| `npm run build` | Compile to `dist/` (SWC, with a type check) |
-| `npm run start:prod` | Run the compiled build |
-| `npm run migration:run` | Apply pending migrations (also `migration:show`, `migration:generate`, `migration:revert`) |
-| `npm run lint` | Lint with oxlint |
-| `npm test` / `npm run test:e2e` | Unit / end-to-end tests |
+| `npm run build` | Build to `dist/` |
+| `npm run start:prod` | Run the build |
+| `npm run migration:run` | Apply database migrations |
+| `npm run lint` | Check the code style |
+| `npm test` | Unit tests |
+| `npm run test:e2e` | End-to-end tests |
