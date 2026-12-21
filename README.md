@@ -48,3 +48,6 @@ Open http://localhost:3000/docs. Tables: [`DATABASE.md`](DATABASE.md).
 | `TRUST_PROXY` | Optional. Set `true` behind a proxy, so each user has their own rate limit |
 | `DATABASE_SSL`, `DATABASE_SYNCHRONIZE`, `SWAGGER_ENABLED` | Optional switches |
 | `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` | Optional monitoring keys |
+
+## License
+MIT. See [LICENSE](LICENSE).
